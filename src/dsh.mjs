@@ -12,6 +12,22 @@ const VENDOR_WS = path.join(ROOT_DIR, 'vendor', 'node_modules', 'ws', 'wrapper.m
 
 let cached = { base: '', cookie: '', at: 0 }
 let cachedWs = null
+const BASE_FILE = path.join(DATA_DIR, 'dsh-base.json')
+const BASE_TTL_MS = 12 * 3600 * 1000
+function readBaseCache() {
+  try {
+    const j = JSON.parse(fs.readFileSync(BASE_FILE, 'utf8'))
+    if (j && j.base && Date.now() - Number(j.at || 0) < BASE_TTL_MS) return j
+  } catch {}
+  return null
+}
+function writeBaseCache(base, at) {
+  try { fs.writeFileSync(BASE_FILE, JSON.stringify({ base, at }), 'utf8') } catch {}
+}
+export function invalidateDshBase() {
+  cached = { base: '', cookie: '', at: 0 }
+  try { fs.unlinkSync(BASE_FILE) } catch {}
+}
 
 function ps(cmd, timeoutMs = 15000) {
   return execFileSync(PS, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', cmd], {
@@ -23,7 +39,14 @@ function ps(cmd, timeoutMs = 15000) {
 
 export function findDshBase() {
   if (process.env.DSH_BASE_URL) return String(process.env.DSH_BASE_URL).replace(/\/$/, '')
-  if (cached.base && Date.now() - cached.at < 60 * 1000) return cached.base
+  if (cached.base && Date.now() - cached.at < BASE_TTL_MS) return cached.base
+  const fc = readBaseCache()
+  if (fc) {
+    cached.base = String(fc.base)
+    cached.at = Date.now()
+    cached.cookie = ''
+    return cached.base
+  }
   let port = ''
   try {
     port = ps(
@@ -36,6 +59,7 @@ export function findDshBase() {
   cached.base = `http://127.0.0.1:${port}`
   cached.at = Date.now()
   cached.cookie = ''
+  writeBaseCache(cached.base, cached.at)
   appendLog('DSH base: ' + cached.base)
   return cached.base
 }
@@ -423,7 +447,7 @@ async function findMainSession(base, cookie, cfg) {
   return usable[0].sessionId
 }
 
-export async function dshVoiceChatMain({ rawText, onTool, timeoutMs = 120000 } = {}) {
+async function dshVoiceChatMainOnce({ rawText, onTool, timeoutMs = 120000 } = {}) {
   const cfg = loadConfig()
   const t0 = Date.now()
   const say = (s) => {
@@ -610,6 +634,22 @@ export async function dshVoiceChatMain({ rawText, onTool, timeoutMs = 120000 } =
   }
   appendLog(`dshVoiceMain 失败：${result.error} busy=${!!result.busy}`)
   return { ok: false, reply: '', clean: '', tools: [], sessionId, ms: Date.now() - t0, busy: !!result.busy, error: result.error || '未知错误' }
+}
+
+export async function dshVoiceChatMain(opts = {}) {
+  let before = ''
+  try { before = findDshBase() } catch {}
+  let r = await dshVoiceChatMainOnce(opts)
+  if (r && r.ok === false && !r.busy) {
+    const msg = String(r.error || '')
+    if (/找不到可用的 DSH 主会话|没接上|ECONNREFUSED|fetch failed|事件流|socket|连接|ECONNRESET/i.test(msg)) {
+      invalidateDshBase()
+      let after = ''
+      try { after = findDshBase() } catch {}
+      if (after && after !== before) r = await dshVoiceChatMainOnce(opts)
+    }
+  }
+  return r
 }
 
 export async function dshVoiceChat({ rawText, memoryBlock = '', onTool, timeoutMs = 120000, target = '' } = {}) {

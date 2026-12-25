@@ -103,6 +103,30 @@ export async function runTurn({
     } catch {}
     return buf
   }
+  const synthSeg = async (seg, opts = {}) => {
+    if (ttsLocal) {
+      try {
+        return await synthesizeLocal(seg, { cfg })
+      } catch (e) {
+        appendLog('本地 TTS 段失败：' + String(e?.message || e))
+        if (!fb) throw e
+        appendLog('TTS 段回退云')
+        return await cloudTts(seg, opts)
+      }
+    }
+    if (ttsEdge) {
+      try {
+        const em = await import('./edge-tts.mjs')
+        return await em.synthesizeEdge(seg, { cfg })
+      } catch (e) {
+        appendLog('Edge TTS 段失败：' + String(e?.message || e))
+        if (!fb) throw e
+        appendLog('TTS 段回退云')
+        return await cloudTts(seg, opts)
+      }
+    }
+    return await cloudTts(seg, opts)
+  }
   const history = historyOverride != null ? historyOverride : loadHistory()
   let raw = ''
   let clean = ''
@@ -307,12 +331,7 @@ export async function runTurn({
     }
   }
 
-  const lazyEnabled =
-    !!lazyTts &&
-    !ttsLocal &&
-    !ttsEdge &&
-    String(cfg.ttsProvider || 'bailian') === 'bailian' &&
-    /^cosyvoice/i.test(String(cfg.ttsModel || ''))
+  const lazyEnabled = !!lazyTts
   let audioSegs = []
   let lazyTotal = 0
   if (lazyEnabled) {
@@ -329,12 +348,12 @@ export async function runTurn({
       let prefetch = null
       if (segments.length > 1) {
         const ac = new AbortController()
-        const p = cloudTts(segments[1], { cfg: lazyCfg, signal: ac.signal })
+        const p = synthSeg(segments[1], { cfg: lazyCfg, signal: ac.signal })
         p.catch(() => {})
         prefetch = { promise: p, abort: ac }
       }
       try {
-        const buf = await cloudTts(segments[0], { cfg: lazyCfg })
+        const buf = await synthSeg(segments[0], { cfg: lazyCfg })
         audioSegs = [buf]
         firstAudioAt = now()
         try {
@@ -352,7 +371,7 @@ export async function runTurn({
             firstAudioMs: wavDurationMs(buf),
             prefetch,
             synth: async (seg, o = {}) => {
-              const b = await cloudTts(seg, { cfg: lazyCfg, signal: o.signal })
+              const b = await synthSeg(seg, { cfg: lazyCfg, signal: o.signal })
               try {
                 fs.writeFileSync(path.join(AUDIO_DIR, `last-reply-${o.index || 0}.wav`), b)
               } catch {}

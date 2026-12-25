@@ -13,7 +13,7 @@ const LOG_DIR = path.join(DATA, 'logs')
 const TMP_DIR = path.join(DATA, 'tmp')
 const CONFIG_FILE = path.join(ROOT, 'config.json')
 const APP_NAME = 'DHV'
-const APP_VERSION = '0.9.3'
+const APP_VERSION = '0.9.4'
 
 const DOCK_SIZES = {
 
