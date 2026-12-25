@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+    <title>DHV</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body data-mode="idle" data-dock="bottom">
+    <div id="root">
+
+      <div id="cornerWave" class="corner-wave" aria-hidden="true"><i></i><i></i><i></i></div>
+
+      <div id="idlebar" class="idlebar">
+        <button id="orbMini" class="orb mini" aria-label="开始说话" title="开始说话">
+          <span class="spin"></span>
+          <span class="bars"><i></i><i></i><i></i><i></i><i></i></span>
+        </button>
+        <div class="idle-text">
+          <div class="idle-title"><span class="brand">DHV</span><span class="bsub">语音助手</span></div>
+          <div class="idle-hint" id="idleHint">叫一声，或按 <kbd>Alt+X</kbd> 说话</div>
+        </div>
+        <button id="gearBtn" class="icon-btn gear" aria-label="设置" title="设置">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
+        <span class="idle-dot" id="memDot" hidden></span>
+      </div>
+
+      <div id="banner" class="banner" data-view="listen" data-state="listening" aria-live="polite">
+
+        <button id="bannerOrb" class="banner-lead" aria-label="说话 / 停止" title="说话 / 停止">
+          <span class="banner-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span class="banner-spinner" aria-hidden="true"></span>
+        </button>
+        <div class="banner-body">
+          <div class="banner-line">
+            <span class="banner-label" id="bannerLabel">我在…</span>
+          </div>
+          <div class="banner-you" id="bannerYou"></div>
+          <div class="banner-reply" id="bannerReply"></div>
+        </div>
+        <button id="bannerGear" class="icon-btn gear banner-gear" aria-label="设置" title="设置">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        </button>
+      </div>
+
+           在听：你的话在胶囊里逐字长出来 → 问完/在想：你的字消失，只转圈“在想” → 回答：胶囊里出我的字 -->
+      <div id="island" class="island" data-view="listen" aria-live="polite">
+        <span class="island-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="island-spinner" aria-hidden="true"></span>
+        <span class="island-label" id="islandLabel">我在</span>
+        <span class="island-you" id="islandYou"></span>
+        <span class="island-reply" id="islandReply"></span>
+      </div>
+
+      <div id="card" class="card" data-state="idle">
+        <div class="card-top">
+          <div class="brand">
+            <span class="brand-mark"><span class="brand-mark-pulse"></span></span>
+            <span class="bname">DHV</span>
+            <span class="bsub">语音助手</span>
+          </div>
+          <div class="top-right">
+            <span class="chip" id="stateChip">待机</span>
+            <button id="gearBtn2" class="icon-btn" aria-label="设置" title="设置">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+            </button>
+            <button id="hideBtn" class="ghost" title="收起成小条">收起</button>
+          </div>
+        </div>
+
+        <div class="stage">
+          <button id="orb" class="orb" aria-label="说话 / 停止" title="说话 / 停止">
+            <span class="spin"></span>
+            <span class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+          </button>
+          <div class="stage-copy">
+            <div id="stateLine" class="state">在听…</div>
+            <div id="stateSub" class="state-sub"></div>
+          </div>
+        </div>
+
+        <div class="transcript">
+          <div id="youLine" class="you"></div>
+          <div id="toolLine" class="tool"></div>
+          <div id="replyLine" class="reply"></div>
+        </div>
+
+        <div class="foot">
+          <div id="metaLine" class="meta"></div>
+          <div class="foot-actions">
+            <button id="replayBtn" class="ghost small" hidden>再听一遍</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

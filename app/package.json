@@ -1,0 +1,7 @@
+{
+  "name": "dhv-desktop",
+  "version": "0.9.3",
+  "description": "DHV — DeepSeek Harness Voice 桌面语音助手",
+  "main": "main.cjs",
+  "private": true
+}

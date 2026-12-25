@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DHV</title>
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body>
+    <div id="app" class="app" data-view="loading">
+      <header class="titlebar">
+        <div class="titlebar-left">
+          <span class="titlebar-wordmark">DHV</span>
+          <span class="titlebar-sep" aria-hidden="true"></span>
+          <span class="titlebar-context" id="titlebarContext">首次设置</span>
+        </div>
+        <div class="titlebar-controls">
+          <button class="win-btn" id="winMin" type="button" title="最小化" aria-label="最小化">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14" /></svg>
+          </button>
+          <button class="win-btn" id="winMax" type="button" title="最大化 / 还原" aria-label="最大化或还原">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2" /></svg>
+          </button>
+          <button class="win-btn win-close" id="winClose" type="button" title="关闭并退出 DHV" aria-label="关闭并退出 DHV">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+      </header>
+      <main class="stage" id="stage">
+        <div class="boot-splash">
+          <div class="orb orb-md" aria-hidden="true"><span class="bars"><i></i><i></i><i></i><i></i><i></i></span></div>
+          <span class="boot-text">正在打开设置…</span>
+        </div>
+      </main>
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+    <script src="settings.js"></script>
+  </body>
+</html>
