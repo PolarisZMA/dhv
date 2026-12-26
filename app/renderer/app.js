@@ -64,6 +64,7 @@ let bargeStarting = false
 let bargeInEnabled = true
 let externalSpeakMode = false
 let followUpEnabled = true
+let probeAsrOff = false
 let followUpTimer = null
 let followUpPreRoll = null
 let lastTurnWasDismiss = false
@@ -1467,6 +1468,9 @@ function applyResult(res) {
 const SPEECH_RMS = 0.016
 const SILENCE_MS = 2200
 const SILENCE_MS_SHORT = 3000
+const TS_ONLY_COMPLETE_MS = 2600
+const TS_ONLY_INCOMPLETE_MS = 5000
+const TS_ONLY_UNKNOWN_MS = 3800
 const NO_SPEECH_MS = 9000
 const MAX_RECORD_MS = 30000
 const MANUAL_MAX_MS = 180000
@@ -1842,9 +1846,13 @@ function startProbe(r) {
       if (!res || !res.ok) {
         r.probeIntent = ''
         r.probeText = ''
+        r.probeTsOnly = false
+        r.probeTurn = ''
         return
       }
       r.probeText = res.raw || ''
+      r.probeTsOnly = !!res.tsOnly
+      r.probeTurn = res.turn && res.turn.label ? res.turn.label : ''
 
       const ruleIntent = res.intent || 'normal'
       const tsLabel = res.turn && res.turn.label ? res.turn.label : ''
@@ -1993,7 +2001,7 @@ function onVadTick(r) {
           r.probeIntent = ''
         }
 
-        if (!r.fixedMs && (r.voicedMs || 0) >= 450 && !r.liveBusy && now - (r.lastLiveAt || 0) > 700 && !r.stopping) {
+        if (!probeAsrOff && !r.fixedMs && (r.voicedMs || 0) >= 450 && !r.liveBusy && now - (r.lastLiveAt || 0) > 700 && !r.stopping) {
           startLiveProbe(r)
         }
       }
@@ -2016,6 +2024,15 @@ function onVadTick(r) {
     if (r.spoke) {
       const sil = now - r.lastVoice
       if (sil >= PROBE_SIL_MS && (!r.probeState || r.probeState === 'idle') && (r.voicedMs || 0) >= PROBE_MIN_VOICED && !r.stopping) startProbe(r)
+      const tsOnlyDone = r.probeState === 'done' && r.probeTsOnly === true
+      if (tsOnlyDone) {
+        const tl = r.probeTurn || ''
+        const lim = tl === 'incomplete' ? TS_ONLY_INCOMPLETE_MS : tl === 'complete' ? TS_ONLY_COMPLETE_MS : TS_ONLY_UNKNOWN_MS
+        if (sil > lim) {
+          stopAndSend()
+          return
+        }
+      }
       const probeReady = r.probeState === 'done' && !!r.probeText
       const pTxt = probeReady ? r.probeText : ''
       const pLen = pTxt.replace(/\s+/g, '').length
@@ -2025,8 +2042,10 @@ function onVadTick(r) {
 
       const mayContinue = probeReady && (r.probeIntent === 'incomplete' || r.probeIntent === 'uncertain' || contEnd)
       const probePending = !probeReady && (!r.probeState || r.probeState === 'running' || r.probeState === 'idle')
-      const silLimit = mayContinue
-        ? 5000
+      const silLimit = tsOnlyDone
+        ? 1e9
+        : mayContinue
+          ? 5000
         : probePending
           ? 4500
           : r.probeIntent === 'normal' || pendingPrefix || (r.voicedMs || 0) < 800
@@ -2940,6 +2959,7 @@ async function init() {
     if (info?.stopHotkey) stopKeyLabel = fmtHotkey(info.stopHotkey)
     bargeInEnabled = info?.bargeIn !== false
     followUpEnabled = info?.followUpListen !== false
+      probeAsrOff = info?.probeAsrOff === true
     applyDock(info?.dock || 'bottom')
     reportUiRects()
     setInterval(reportUiRects, 180)

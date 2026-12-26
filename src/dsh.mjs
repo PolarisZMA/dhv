@@ -17,7 +17,7 @@ const BASE_TTL_MS = 12 * 3600 * 1000
 function readBaseCache() {
   try {
     const j = JSON.parse(fs.readFileSync(BASE_FILE, 'utf8'))
-    if (j && j.base && Date.now() - Number(j.at || 0) < BASE_TTL_MS) return j
+    if (j && j.base && !/^http:\/\/127\.0\.0\.1:(779[1-9]|8099)\/?$/.test(String(j.base)) && Date.now() - Number(j.at || 0) < BASE_TTL_MS) return j
   } catch {}
   return null
 }
@@ -50,12 +50,12 @@ export function findDshBase() {
   let port = ''
   try {
     port = ps(
-      "$p = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*dsh-desktop-host*' } | Select-Object -First 1; if ($p) { (Get-NetTCPConnection -OwningProcess $p.ProcessId -State Listen -ErrorAction SilentlyContinue | Sort-Object LocalPort | Select-Object -First 1).LocalPort }",
+      "$p = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*dsh-desktop-host*' } | Select-Object -First 1; if ($p) { $ports = Get-NetTCPConnection -OwningProcess $p.ProcessId -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty LocalPort | Where-Object { $_ -notin @(7791,7792,7793,7794,7795,7796,7797,7798,7799,8099) } | Sort-Object -Descending; if ($ports -contains 58890) { 58890 } else { $ports | Select-Object -First 1 } }",
     )
   } catch {
     port = ''
   }
-  if (!/^\d+$/.test(port)) throw new Error('DSH 没在运行（找不到 dsh-desktop-host 进程）；ask_dsh 只把重活交给开着的 DSH。')
+  if (!/^\d+$/.test(port) || ['7791','7792','7793','7794','7795','7796','7797','7798','7799','8099'].includes(port)) throw new Error('DSH 没在运行（找不到 dsh-desktop-host 端口）；ask_dsh 只把重活交给开着的 DSH。')
   cached.base = `http://127.0.0.1:${port}`
   cached.at = Date.now()
   cached.cookie = ''
@@ -646,7 +646,7 @@ export async function dshVoiceChatMain(opts = {}) {
       invalidateDshBase()
       let after = ''
       try { after = findDshBase() } catch {}
-      if (after && after !== before) r = await dshVoiceChatMainOnce(opts)
+      if (after) r = await dshVoiceChatMainOnce(opts)
     }
   }
   return r

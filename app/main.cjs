@@ -13,7 +13,7 @@ const LOG_DIR = path.join(DATA, 'logs')
 const TMP_DIR = path.join(DATA, 'tmp')
 const CONFIG_FILE = path.join(ROOT, 'config.json')
 const APP_NAME = 'DHV'
-const APP_VERSION = '0.9.4'
+const APP_VERSION = '0.9.5'
 
 const DOCK_SIZES = {
 
@@ -968,14 +968,14 @@ async function prewarmLocal(force = false) {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
     const free0 = os.freemem() / 1073741824
 
-    const needFreeGB = cfg.probeAsr === 'local' && cfg.asrBackend !== 'local' ? 2.0 : 3.5
+    const needFreeGB = 3.5
     if (free0 < needFreeGB) {
       log('可用内存仅 ' + free0.toFixed(2) + 'GB（<' + needFreeGB + 'GB）→ 跳过本地模型预热（防挤爆内存拖垮 DSH；语音走云端回退）')
       return
     }
     let asrOk = true
 
-    if (cfg.asrBackend === 'local' || cfg.probeAsr === 'local') {
+    if (cfg.asrBackend === 'local') {
       const m = await import(pathToFileURL(path.join(ROOT, 'src', 'local-asr.mjs')).href)
       const r = await m.ensureLocalAsr(cfg)
       asrOk = !!r.ok
@@ -1116,7 +1116,7 @@ function createTray() {
           checked: !cfg || cfg.wakeEnabled !== false,
           click: (item) => setWakeEnabled(!!item.checked),
         },
-        { label: '训练唤醒词（读几遍，适应你的声音）…', click: () => startEnroll() },
+        { label: '训练唤醒词 / 声纹（读几遍，适应你的声音）…', click: () => startEnroll() },
         { label: '清除唤醒词训练（恢复默认）', click: () => clearWakeProfile() },
         { label: '保存唤醒调试录音（最近 8 秒）', click: () => { saveWakeRing('tray') } },
         {
@@ -1656,6 +1656,7 @@ ipcMain.handle('dspa:info', async () => {
     sendNowHotkey: '',
     bargeIn: cfg.bargeInEnabled !== false,
     followUpListen: cfg.followUpListen !== false,
+    probeAsrOff: String(cfg.probeAsr || '').toLowerCase() === 'off',
     version: APP_VERSION,
     memory: mem,
     selftestAudio: !!selftestAudio,
@@ -1944,6 +1945,33 @@ ipcMain.on('dspa:enroll-finish', async () => {
         result.templates = prof.templates.length
         result.stats = prof.stats
         result.profile = rp
+        try {
+          const vpMod = await import(pathToFileURL(path.join(ROOT, 'src', 'voiceprint.mjs')).href)
+          const refs = []
+          for (const tk of takes) {
+            try {
+              const e = vpMod.embedSamples(tk.samples)
+              if (e) refs.push(e)
+            } catch {}
+          }
+          if (refs.length) {
+            let oldRefs = []
+            try {
+              const cur = JSON.parse(fs.readFileSync(path.join(DATA, 'voiceprint.json'), 'utf8'))
+              if (cur && Array.isArray(cur.embeddings)) oldRefs = cur.embeddings
+            } catch {}
+            const merged = [...refs, ...oldRefs].slice(0, 80)
+            const vst = vpMod.saveVoiceprint(merged, { threshold: 0.32 })
+            result.voiceprint = { ok: true, count: vst.count, threshold: vst.threshold }
+            log('声纹录入完成：新增 ' + refs.length + ' 个，合并后 ' + vst.count + ' 个参考向量（来自本次唤醒训练）')
+          } else {
+            result.voiceprint = { ok: false, error: '训练样本太短，未生成声纹' }
+            log('声纹录入跳过：本次训练样本都太短')
+          }
+        } catch (e) {
+          result.voiceprint = { ok: false, error: String(e?.message || e) }
+          log('声纹录入失败（不影响唤醒训练）：' + String(e?.message || e))
+        }
       } else result.error = (prof && prof.error) || '建档案失败'
     }
     enroll = null
@@ -2432,6 +2460,14 @@ ipcMain.handle('dspa:probe', async (_e, payload) => {
     if (n < 1600) return { ok: false, error: '太短' }
     const samples = new Float32Array(n)
     for (let i = 0; i < n; i++) samples[i] = buf.readFloatLE(i * 4)
+    const probeMode = String(cfg.probeAsr || '').toLowerCase()
+    if (probeMode === 'off' || probeMode === 'ts' || probeMode === 'none') {
+      const durS = n / 16000
+      const ts = await turnSenseCheck(samples).catch(() => null)
+      const tsTxt = ts ? `${ts.label}(${ts.label === 'complete' ? ts.probs.complete : ts.label === 'incomplete' ? ts.probs.incomplete : ts.probs.invalid})` : '-'
+      log(`probe TS-only ${Date.now() - started}ms dur=${durS.toFixed(2)}s turn=${tsTxt}`)
+      return { ok: true, tsOnly: true, raw: '', intent: 'normal', turn: ts, dur: durS, ms: Date.now() - started }
+    }
     const file = path.join(TMP_DIR, `probe-${Date.now()}.wav`)
     fs.writeFileSync(file, samplesToWav16(samples))
 
@@ -2869,7 +2905,7 @@ if (process.env.DHV_TEST_WIZARD === '1') {
       }, ms)
     }
 
-    if (process.env.DHV_SKIP_PREWARM !== '1' && (cfg.asrBackend === 'local' || cfg.ttsBackend === 'local' || cfg.probeAsr === 'local')) setTimeout(() => prewarmLocal(), 300)
+    if (process.env.DHV_SKIP_PREWARM !== '1' && (cfg.asrBackend === 'local' || cfg.ttsBackend === 'local' || cfg.wakeVerify === 'local')) setTimeout(() => prewarmLocal(), 300)
     if (selftestMic) {
 
       setTimeout(() => { quitting = true; app.quit() }, (quitAfter > 0 ? quitAfter : 30) * 1000)
@@ -2895,7 +2931,7 @@ if (process.env.DHV_TEST_WIZARD === '1') {
   })
   app.on('before-quit', () => {
     quitting = true
-    if (cfg && (cfg.asrBackend === 'local' || cfg.ttsBackend === 'local' || cfg.probeAsr === 'local')) stopLocalServices('退出')
+    if (cfg && (cfg.asrBackend === 'local' || cfg.ttsBackend === 'local' || cfg.wakeVerify === 'local')) stopLocalServices('退出')
   })
   app.on('will-quit', () => { try { globalShortcut.unregisterAll() } catch {} })
   app.on('window-all-closed', () => {

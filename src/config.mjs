@@ -43,14 +43,16 @@ const DEFAULTS = {
   wakeEnabled: true,
   wakeKwsEnabled: false,
 
-  wakeRequireLead: false,
-  wakePauseOnFullscreen: false,
+  wakeRequireLead: true,
+  wakePauseOnFullscreen: true,
 
   dhvDock: 'top-right',
 
   asrBackend: 'cloud',
   brainBackend: 'dsh',
   ttsBackend: 'cloud',
+  probeAsr: 'off',
+  wakeVerify: 'cloud',
 
   edgeVoice: 'zh-CN-XiaoxiaoNeural',
   edgeRate: '+0%',
@@ -74,9 +76,9 @@ const DEFAULTS = {
   turnSenseEnabled: true,
   turnSensePort: 7792,
 
-  bargeInEnabled: true,
+  bargeInEnabled: false,
 
-  followUpListen: true,
+  followUpListen: false,
 
   ttsTone: 'auto',
 

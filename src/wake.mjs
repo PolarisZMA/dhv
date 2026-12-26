@@ -3,6 +3,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { ROOT, DATA_DIR, appendLog } from './config.mjs'
 import { matchTemplates, loadTemplates, buildProfile, trimSamplesTime } from './wake-template.mjs'
+import { verifyVoiceprint, voiceprintStatus } from './voiceprint.mjs'
 
 const DEFAULTS = {
   modelDir: 'local-lab/wake/kws-zh-en',
@@ -216,7 +217,7 @@ export function initWake(cfg, onWake, extra = {}) {
       onSegment = typeof extra?.onSegment === 'function' ? extra.onSegment : null
       loaded = true
       reloadProfile()
-      appendLog('唤醒词就绪：模板唤醒（未启用固定 KWS 唤醒词）' + (profile ? ` + 个人模板 ${templates.length} 个（阈值 ${threshold}）` : '（暂无个人模板）'))
+      appendLog('唤醒词就绪：模板唤醒（未启用固定 KWS 唤醒词）' + (profile ? ` + 个人模板 ${templates.length} 个（阈值 ${threshold}）` : '（暂无个人模板）')); { const vs = voiceprintStatus(); appendLog('声纹门：' + (vs.enrolled ? `已录入 ${vs.count} 个参考向量（阈值 ${vs.threshold}）` : '未录入（暂不启用）')) }
       return { ok: true }
     }
     const dir = path.isAbsolute(o.modelDir) ? o.modelDir : path.join(ROOT, o.modelDir)
@@ -259,7 +260,7 @@ export function initWake(cfg, onWake, extra = {}) {
     onSegment = typeof extra?.onSegment === 'function' ? extra.onSegment : null
     loaded = true
     reloadProfile()
-    appendLog(`唤醒词就绪：KWS 中文=${o.zhKeywords}${spE ? ' 英文=' + o.enKeywords : ''}（${path.basename(dir)}）` + (profile ? ` + 个人模板 ${templates.length} 个（阈值 ${threshold}）` : '（暂无个人模板）'))
+    appendLog(`唤醒词就绪：KWS 中文=${o.zhKeywords}${spE ? ' 英文=' + o.enKeywords : ''}（${path.basename(dir)}）` + (profile ? ` + 个人模板 ${templates.length} 个（阈值 ${threshold}）` : '（暂无个人模板）')); { const vs = voiceprintStatus(); appendLog('声纹门：' + (vs.enrolled ? `已录入 ${vs.count} 个参考向量（阈值 ${vs.threshold}）` : '未录入（暂不启用）')) }
     return { ok: true }
   } catch (e) {
     appendLog('唤醒词初始化失败：' + String(e?.stack || e?.message || e).slice(0, 400))
@@ -374,9 +375,13 @@ function verifyHit(keyword, tag = 'KWS') {
   const kw = String(keyword || '')
   if (!kw) return
   const fallbackSource = tag === '个人模板' ? 'personal' : 'kws'
-  if (!onSegment || asrBusy) {
-
+  if (!onSegment) {
     fire(kw, fallbackSource)
+    return
+  }
+  if (asrBusy) {
+    appendLog(`${tag}命中「${kw}」→ 复核忙，稍后重试`)
+    setTimeout(() => { if (Date.now() >= cooldownUntil) verifyHit(kw, tag) }, 350)
     return
   }
   const n = Math.min(kwsRingFilled, Math.round(16000 * 1.6))
@@ -390,6 +395,18 @@ function verifyHit(keyword, tag = 'KWS') {
     raw[i] = kwsRing[idx]
   }
   const seg = normalizeForAsr(trimSamplesTime(raw, 0.004, 0.06))
+  try {
+    const vp = verifyVoiceprint(seg)
+    if (vp.enrolled && !vp.skipped) {
+      if (!vp.ok) {
+        appendLog(`${tag}声纹未通过（cos=${vp.score} < ${vp.threshold}）→ 不唤醒`)
+        return
+      }
+      appendLog(`${tag}声纹通过（cos=${vp.score} ≥ ${vp.threshold}）`)
+    }
+  } catch (e) {
+    appendLog('声纹检查失败（放行）：' + String(e?.message || e))
+  }
   const dur = seg.length / 16000
   asrBusy = true
   appendLog(`${tag}命中「${kw}」→ ASR 复核（${dur.toFixed(2)}s）`)
@@ -440,21 +457,7 @@ export function feedWake(samples) {
         if (r && r.keyword) {
 
           const k = String(r.keyword || '')
-          if (/鲸/.test(k)) verifyHit(k, 'KWS')
-          else {
-            if (templates.length) {
-              const ring = kwsRecent(1.5)
-              const m = matchTemplates(templates, ring)
-              const male = isMalePitch(ring)
-              const f0 = medianF0(ring)
-
-              if (m && ((male && m.dist <= 0.66) || (f0 == null && m.dist <= 0.64))) {
-                fire(k, 'kws')
-              } else {
-                appendLog(`KWS 命中「${k}」模板 ${m ? m.dist.toFixed(2) : '-'} / 基频 ${f0 == null ? '?' : f0.toFixed(0)}Hz → 不唤醒`)
-              }
-            } else fire(k, 'kws')
-          }
+          verifyHit(k, 'KWS')
           return
         }
       }
@@ -498,9 +501,18 @@ export function feedWake(samples) {
           const male = isMalePitch(seg)
           const f0 = medianF0(seg)
 
-          const pass = m && m.dist <= 0.55 && (male || f0 == null)
+          const kwsMode = !!(spZ && spE)
+          const pass = m && m.dist <= (kwsMode ? 0.30 : 0.55) && (male || f0 == null)
           if (pass) {
-
+            try {
+              const vp = verifyVoiceprint(seg)
+              if (vp.enrolled && !vp.skipped && !vp.ok) {
+                appendLog(`个人模板声纹未通过（cos=${vp.score} < ${vp.threshold}）→ 不唤醒`)
+                return
+              }
+            } catch (e) {
+              appendLog('声纹检查失败（放行）：' + String(e?.message || e))
+            }
             if (m.dist > 0.30) {
               appendLog(`个人模板候选：dist=${m.dist.toFixed(2)}（${f0 == null ? '?' : f0.toFixed(0)}Hz）→ ASR 复核${leadOnly ? '（要求名字在句首）' : ''}`)
               verifyHit(m.label, '个人模板')
