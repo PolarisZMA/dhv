@@ -13,7 +13,7 @@ const LOG_DIR = path.join(DATA, 'logs')
 const TMP_DIR = path.join(DATA, 'tmp')
 const CONFIG_FILE = path.join(ROOT, 'config.json')
 const APP_NAME = 'DHV'
-const APP_VERSION = '0.9.5'
+const APP_VERSION = '0.9.6'
 
 const DOCK_SIZES = {
 
@@ -96,6 +96,7 @@ const WAKE_RING_N = 16000 * 8
 const wakeRing = new Float32Array(WAKE_RING_N)
 let wakeRingPos = 0
 let wakeRingFilled = 0
+let wakeRingAt = 0
 let quitting = false
 let currentMode = 'idle'
 let bannerH = 100
@@ -1310,7 +1311,7 @@ async function initWakeModule() {
     const r = wakeMod.initWake(
       cfg,
       (ev) => {
-        log('唤醒：' + ev.keyword + (ev.source === 'asr' ? '（ASR复核）' : ev.source === 'personal' ? '（个人模板）' : '（KWS）'))
+        log('唤醒：' + ev.keyword + (ev.source === 'asr' ? '（ASR复核）' : ev.source === 'personal' ? '（个人模板）' : ev.source === 'oww' ? '（OWW）' : '（KWS）'))
         if (win && !win.isDestroyed()) win.webContents.send('dspa:wake', ev)
         armWakeChimeFallback()
       },
@@ -1342,7 +1343,8 @@ async function initWakeModule() {
               }
             }
             const cr = await import(pathToFileURL(path.join(ROOT, 'src', 'cloud-asr.mjs')).href)
-            const text = await cr.cloudTranscribe(file, { context: '', hotwords: [], cfg })
+            const ctxHint = [String(cfg.assistantName || '').trim(), cfg.owwEnabled ? String(cfg.owwKeyword || '').trim() : ''].filter(Boolean).join(' ')
+            const text = await cr.cloudTranscribe(file, { context: ctxHint, hotwords: [], cfg })
             log(`唤醒 ASR 复核(cloud) ${Date.now() - t0}ms text="${String(text || '').slice(0, 60)}"`)
             return text
           } catch (e) {
@@ -1819,6 +1821,7 @@ ipcMain.handle('dspa:preview', async () => {
 
 function wakePreRollB64(sec = 2.8) {
   try {
+    if (Date.now() - wakeRingAt > 1500) return ''
     const n = Math.min(wakeRingFilled, Math.round(16000 * sec))
     if (n < 1600) return ''
     const arr = new Float32Array(n)
@@ -1884,6 +1887,7 @@ ipcMain.on('dspa:wake-chime-fallback', () => {
 
 ipcMain.on('dspa:wake-audio', (_e, data) => {
   if (!wakeReady || !wakeMod) return
+  wakeRingAt = Date.now()
   try {
 
     const arr = data instanceof Float32Array ? data : Array.isArray(data) ? Float32Array.from(data) : new Float32Array(data || [])

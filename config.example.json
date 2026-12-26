@@ -62,5 +62,10 @@
     "autoStart": true,
     "model": "local-lab/asr/models/qwen3-asr-0.6b-hf",
     "device": "cuda:0"
-  }
+  },
+  "owwEnabled": false,
+  "owwModel": "local-lab/wake/oww/models/lyra.onnx",
+  "owwKeyword": "Lyra",
+  "owwThreshold": 0.5,
+  "owwPort": 7794
 }

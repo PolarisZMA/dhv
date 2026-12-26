@@ -1586,9 +1586,6 @@ async function startListening(opts = {}) {
     } catch {}
   }
 
-  try {
-    await stopWakeLoop()
-  } catch {}
   if (!opts.preRoll && opts.wake) {
     try {
       const b64 = await window.dspa.wakePreRoll?.()
@@ -1619,11 +1616,30 @@ async function startListening(opts = {}) {
   resetAudioState()
   lastResult = null
   els.replayBtn.hidden = true
+  let preRollFetched = false
+  const fetchPreRoll = async () => {
+    if (opts.preRoll || opts.resume || opts.followUp || preRollFetched) return
+    preRollFetched = true
+    try {
+      const b64 = await window.dspa.wakePreRoll?.()
+      if (!b64) return
+      const bin = atob(b64)
+      const u = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i)
+      const view = new Float32Array(u.buffer, u.byteOffset, Math.floor(u.byteLength / 4))
+      opts.preRoll = new Float32Array(view)
+      console.log(`[hotkey] preRoll ${(opts.preRoll.length / 16000).toFixed(2)}s（含按键前）`)
+    } catch (e) {
+      console.log('[hotkey] preRoll failed: ' + String(e?.message || e))
+    }
+  }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: !noAec, noiseSuppression: !noAec, autoGainControl: true },
       video: false,
     })
+    await fetchPreRoll()
+    try { await stopWakeLoop() } catch {}
     const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
       ? 'audio/webm;codecs=opus'
       : MediaRecorder.isTypeSupported('audio/webm')
@@ -1688,7 +1704,7 @@ async function startListening(opts = {}) {
         r.speechFrames = 3
         r.voicedMs = Math.min(2000, Math.round((n / 16000) * 1000))
         r.lastVoice = performance.now() - 120
-        console.log(`[preRoll] listening with preRoll=${(n / 16000).toFixed(2)}s${opts.barge ? '（打断）' : opts.wake ? '（唤醒）' : opts.followUp ? '（续听）' : ''}`)
+        console.log(`[preRoll] listening with preRoll=${(n / 16000).toFixed(2)}s${opts.barge ? '（打断）' : opts.wake ? '（唤醒）' : opts.followUp ? '（续听）' : '（热键）'}`)
       } catch {}
     }
     console.log(`[rec] start mime=${mime || '(default)'} state=${recorder.state} fixedMs=${r.fixedMs}`)
@@ -2699,7 +2715,6 @@ function onManual() {
   manualListen = true
   if (wasIdle) summonFx()
   ensureActive()
-  setState('listening')
   startListening({ manual: true })
 }
 

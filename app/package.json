@@ -1,6 +1,6 @@
 {
   "name": "dhv-desktop",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "description": "DHV — DeepSeek Harness Voice 桌面语音助手",
   "main": "main.cjs",
   "private": true

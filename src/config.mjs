@@ -53,6 +53,11 @@ const DEFAULTS = {
   ttsBackend: 'cloud',
   probeAsr: 'off',
   wakeVerify: 'cloud',
+  owwEnabled: false,
+  owwModel: 'local-lab/wake/oww/models/lyra.onnx',
+  owwKeyword: 'Lyra',
+  owwThreshold: 0.5,
+  owwPort: 7794,
 
   edgeVoice: 'zh-CN-XiaoxiaoNeural',
   edgeRate: '+0%',
