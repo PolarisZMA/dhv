@@ -58,6 +58,7 @@ let uiSize = 'medium'
 const UI_SCALE_MAP = { small: 0.88, medium: 1, large: 1.15, xlarge: 1.3 }
 let lastUiRectsSig = ''
 let manualListen = false
+let silentTurn = false
 let lastStopKeyAt = 0
 let barge = null
 let bargeStarting = false
@@ -1351,6 +1352,7 @@ function applyResult(res) {
     return
   }
   if (!res || !res.ok) {
+    silentTurn = false
     cancelLazyJob()
     stopAudio()
     resultReceived = true
@@ -1377,6 +1379,7 @@ function applyResult(res) {
   }
 
   if (res.dismissed) {
+    silentTurn = false
     stopAudio()
     resultReceived = true
     lastSegments = []
@@ -1415,6 +1418,8 @@ function applyResult(res) {
   }
   pendingPrefix = ''
   resumeCount = 0
+  const isSilent = !!(res.silent || silentTurn)
+  silentTurn = false
   lastTurnWasDismiss = false
   autoDismissPending = !!res.autoDismiss
   lastResult = res
@@ -1458,6 +1463,7 @@ function applyResult(res) {
     els.replayBtn.hidden = true
     setState('done')
     if (autoDismissPending) autoDismissSoon(900)
+    else if (isSilent) scheduleCollapse()
     else {
       scheduleCollapse()
       scheduleFollowUp()
@@ -1567,6 +1573,8 @@ async function startListening(opts = {}) {
   starting = true
   if (opts.manual) manualListen = true
   else if (!opts.resume && !opts.followUp) manualListen = false
+  if (opts.silent) silentTurn = true
+  else if (!opts.resume && !opts.followUp) silentTurn = false
   const isManual = !!opts.manual || manualListen
 
   if (!opts.resume) {
@@ -1669,6 +1677,7 @@ async function startListening(opts = {}) {
       followUp: !!opts.followUp,
       barge: !!opts.barge,
       manual: isManual,
+      silent: silentTurn,
       micSpoke: false,
       selftest: !!opts.selftest,
       liveBusy: false,
@@ -1971,9 +1980,10 @@ function stopAndSendProbe(r) {
   els.stateLine.textContent = '在想…'
   ;(async () => {
     try {
-      const res = await window.dspa.turn(new Uint8Array(0), 'audio/webm', { prefix: text, prefixOnly: true, force: true, turnId: r.turnId })
+      const res = await window.dspa.turn(new Uint8Array(0), 'audio/webm', { prefix: text, prefixOnly: true, force: true, silent: !!r.silent, turnId: r.turnId })
       applyResult(res)
     } catch (e) {
+      silentTurn = false
       ensureActive()
       setState('error')
       els.replyLine.textContent = '出了点问题：' + String(e?.message || e).slice(0, 200)
@@ -2150,9 +2160,10 @@ function stopAndSendPrefix() {
   els.stateLine.textContent = '在想…'
   ;(async () => {
     try {
-      const res = await window.dspa.turn(new Uint8Array(0), 'audio/webm', { prefix, prefixOnly: true, force: true })
+      const res = await window.dspa.turn(new Uint8Array(0), 'audio/webm', { prefix, prefixOnly: true, force: true, silent: silentTurn })
       applyResult(res)
     } catch (e) {
+      silentTurn = false
       ensureActive()
       setState('error')
       els.replyLine.textContent = '出了点问题：' + String(e?.message || e).slice(0, 200)
@@ -2164,6 +2175,7 @@ function stopAndSendPrefix() {
 function cancelListening(msg) {
   const r = rec
   if (r) console.log(`[rec] cancel elapsed=${Math.round(performance.now() - r.startAt)} noise=${r.noise.toFixed(3)} thr=${r.thr.toFixed(3)} max=${r.maxRms.toFixed(3)} msg=${msg || ''}`)
+  silentTurn = false
   cleanupRec(true)
   if (r) {
     try {
@@ -2188,12 +2200,14 @@ async function onRecorderStop(r) {
   } catch {}
   if (rec === r) rec = null
   const wasManual = !!r.manual || !!r.manualSend
+  const wasSilent = !!r.silent
   manualListen = false
   if (r.discard) return
   try {
     const blob = new Blob(r.chunks, { type: r.mime || 'audio/webm' })
-    console.log(`[rec] onstop chunks=${r.chunks.length} blob=${blob.size} type=${blob.type}`)
+    console.log(`[rec] onstop chunks=${r.chunks.length} blob=${blob.size} type=${blob.type}${wasSilent ? ' silent' : ''}`)
     if (!blob.size) {
+      silentTurn = false
       setState('idle')
       setIdleHint('没录到声音，再按一次试试')
       return
@@ -2201,7 +2215,7 @@ async function onRecorderStop(r) {
     const buf = await blob.arrayBuffer()
     if (r.selftest) console.log('[selftest] recorded bytes=' + buf.byteLength + ' mime=' + blob.type)
 
-    const res = await window.dspa.turn(new Uint8Array(buf), blob.type, { prefix: wasManual ? '' : pendingPrefix, force: wasManual || resumeCount >= 2, manual: wasManual, turnId: r.turnId || 0 })
+    const res = await window.dspa.turn(new Uint8Array(buf), blob.type, { prefix: wasManual ? '' : pendingPrefix, force: wasManual || resumeCount >= 2, manual: wasManual, silent: wasSilent, turnId: r.turnId || 0 })
     applyResult(res)
     if (r.selftest && res) {
       try {
@@ -2209,6 +2223,7 @@ async function onRecorderStop(r) {
       } catch {}
     }
   } catch (e) {
+    silentTurn = false
     ensureActive()
     setState('error')
     els.stateLine.textContent = '出了点问题'
@@ -2635,6 +2650,7 @@ function onHotkey() {
   if (state === 'listening') {
     console.log('[hotkey] listening → cancel & hide')
     manualListen = false
+    silentTurn = false
     pendingPrefix = ''
     resumeCount = 0
     activeTurnId = ++turnSeq
@@ -2716,6 +2732,48 @@ function onManual() {
   if (wasIdle) summonFx()
   ensureActive()
   startListening({ manual: true })
+}
+
+/** Alt+C：静音说话——正常断句自动发送，只显示文字、不合成 TTS；在听时再按=立即发送 */
+function onSilent() {
+  if (state === 'enroll') {
+    cancelEnroll('已取消训练')
+    return
+  }
+  if (starting) {
+    setTimeout(onSilent, 140)
+    return
+  }
+  if (state === 'thinking') return
+  if (state === 'listening' && rec) {
+    if (!rec.silent) {
+      rec.silent = true
+      silentTurn = true
+    }
+    console.log('[silent] Alt+C → send now')
+    stopAndSend()
+    return
+  }
+  console.log('[hotkey] Alt+C: start silent listening (auto endpoint, no TTS)')
+  activeTurnId = ++turnSeq
+  stopAudio()
+  stopBargeIn()
+  clearFollowUp()
+  pendingPrefix = ''
+  resumeCount = 0
+  if (rec) cleanupRec(true)
+  resetAudioState()
+  els.youLine.textContent = ''
+  els.replyLine.textContent = ''
+  els.stateLine.textContent = ''
+  els.toolLine.textContent = ''
+  els.metaLine.textContent = ''
+  els.replayBtn.hidden = true
+  silentTurn = true
+  wakeChime()
+  ensureActive()
+  summonFx()
+  startListening({ silent: true })
 }
 
 function onRelisten() {
@@ -3213,6 +3271,7 @@ window.dspa.onAssistantName?.((n) => applyAssistantName(n))
 window.dspa.onUiSize?.((s) => applyUiSize(s))
 window.dspa.onVolume?.((v) => { assistantVolume = Math.max(0, Math.min(1, Number(v) / 100 || 0)); if (audioEl) { try { audioEl.volume = assistantVolume } catch {} } })
 window.dspa.onManual?.(() => onManual())
+window.dspa.onSilent?.(() => onSilent())
 window.dspa.onTestChime?.(() => {
   console.log('[chime-test] play')
   wakeChime()

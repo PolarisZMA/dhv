@@ -788,7 +788,7 @@
     if (!force && S.sessions.status === 'ok' && Date.now() - S.sessions.at < 15000) return
     S.sessions.loading = true
     S.sessions.error = ''
-    if (dshViewActive()) render()
+    if (dshViewActive()) renderPanelOnly({ keepScroll: true })
     try {
       const res = await invoke('listDshSessions')
       if (!res || res.ok === false) throw new Error((res && res.error) || '读取会话列表失败')
@@ -800,7 +800,7 @@
     } catch (e) {
       S.sessions = { status: 'error', list: S.sessions.list, error: errMsg(e), loading: false, at: Date.now() }
     }
-    if (dshViewActive()) render()
+    if (dshViewActive()) renderPanelOnly({ keepScroll: true })
   }
 
   function dshViewActive() {
@@ -1551,6 +1551,34 @@
     }
   }
 
+  function updateNavActive() {
+    $$('.nav-item').forEach((b) => {
+      const on = b.dataset.value === S.panel
+      b.classList.toggle('is-active', on)
+      if (on) b.setAttribute('aria-current', 'page')
+      else b.removeAttribute('aria-current')
+    })
+  }
+
+  function renderPanelOnly({ keepScroll = false } = {}) {
+    if (S.firstRun) return render()
+    const stage = $('#stage')
+    const scroller = stage && stage.querySelector('.panel-scroll')
+    const panel = scroller && scroller.querySelector('.panel')
+    if (!stage || !scroller || !panel || !stage.querySelector('.sidebar')) return render()
+    const t0 = performance.now()
+    const oldTop = scroller.scrollTop
+    panel.innerHTML = renderPanel()
+    scroller.scrollTop = keepScroll ? oldTop : 0
+    updateNavActive()
+    syncSlots()
+    if (dshViewActive() && S.sessions.status === 'idle' && !S.sessions.loading) {
+      setTimeout(() => loadDshSessions(), 0)
+    }
+    const ms = performance.now() - t0
+    if (ms > 40) console.log(`[settings] renderPanel ${Math.round(ms)}ms`)
+  }
+
   function renderBootError(err) {
     const stage = $('#stage')
     if (!stage) return
@@ -1611,7 +1639,7 @@
     S.confirmReset = false
     S.keyVisible = {}
     if (enteringDsh && S.sessions.status === 'ok' && Date.now() - S.sessions.at > 30000) S.sessions = emptySessions()
-    render()
+    renderPanelOnly()
     if (id === 'about' && Date.now() - ((S.update && S.update.at) || 0) > 5 * 60 * 1000) {
       setTimeout(() => { if (S.panel === 'about') runUpdateCheck() }, 250)
     }
@@ -1646,7 +1674,10 @@
           S.status = normalizeStatus(res.status)
         } else {
           echoStatusFromPatch(patch)
-          if (!S.preview) await refreshStatus()
+          if (!S.preview) {
+            clearTimeout(S.statusTimer)
+            S.statusTimer = setTimeout(() => { refreshStatus().catch(() => {}) }, 350)
+          }
         }
         syncSlots()
       }
@@ -1672,7 +1703,7 @@
     }
     if (!changed) return true
     Object.assign(S.config, patch)
-    if (opts.rerender !== false) render()
+    if (opts.rerender !== false) renderPanelOnly({ keepScroll: true })
     if (S.firstRun) {
       syncSlots()
       return true
@@ -1680,7 +1711,7 @@
     return await savePatch(patch, {
       onError: () => {
         Object.assign(S.config, prev)
-        if (opts.rerender !== false) render()
+        if (opts.rerender !== false) renderPanelOnly({ keepScroll: true })
         syncSlots()
       },
     })
@@ -1842,7 +1873,7 @@
         syncSlots()
         return
       }
-      await savePatch({ edgeVoice: value }, { onError: () => { S.config.edgeVoice = prev; render(); syncSlots() } })
+      await savePatch({ edgeVoice: value }, { onError: () => { S.config.edgeVoice = prev; renderPanelOnly({ keepScroll: true }); syncSlots() } })
       return
     }
     if (el.dataset.select === 'ttsCloudVoice') {
@@ -1851,7 +1882,7 @@
       const prev = S.config.ttsCloudVoice
       S.config.ttsCloudVoice = value
       if (S.firstRun) { syncSlots(); updateGateUi(); return }
-      await savePatch({ ttsCloudVoice: value }, { onError: () => { S.config.ttsCloudVoice = prev; render(); syncSlots() } })
+      await savePatch({ ttsCloudVoice: value }, { onError: () => { S.config.ttsCloudVoice = prev; renderPanelOnly({ keepScroll: true }); syncSlots() } })
       return
     }
     if (el.dataset.select === 'voice') {
@@ -1863,7 +1894,7 @@
         syncSlots()
         return
       }
-      await savePatch({ voice: value }, { onError: () => { S.config.voice = prev; render(); syncSlots() } })
+      await savePatch({ voice: value }, { onError: () => { S.config.voice = prev; renderPanelOnly({ keepScroll: true }); syncSlots() } })
       return
     }
     const key = el.dataset.input
@@ -1937,7 +1968,7 @@
 
   function startHotkeyRecord() {
     S.hotkeyRec = { active: true, hint: '', saving: false, prev: S.config.hotkey || '' }
-    render()
+    renderPanelOnly({ keepScroll: true })
     const box = $('#hotkeyBox')
     if (box && box.focus) {
       try {
@@ -2253,7 +2284,7 @@
     if (!sid || S.config.dshMainSessionId === sid) return
     const prev = S.config.dshMainSessionId
     S.config.dshMainSessionId = sid
-    render()
+    renderPanelOnly({ keepScroll: true })
     if (S.firstRun) {
       syncSlots()
       updateGateUi()
@@ -2457,7 +2488,7 @@
         const k = el.dataset.key
         if (k) {
           S.keyVisible[k] = !S.keyVisible[k]
-          render()
+          renderPanelOnly({ keepScroll: true })
         }
         return
       }

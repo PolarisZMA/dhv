@@ -13,7 +13,7 @@ const LOG_DIR = path.join(DATA, 'logs')
 const TMP_DIR = path.join(DATA, 'tmp')
 const CONFIG_FILE = path.join(ROOT, 'config.json')
 const APP_NAME = 'DHV'
-const APP_VERSION = '0.9.6'
+const APP_VERSION = '0.9.7'
 
 const DOCK_SIZES = {
 
@@ -86,6 +86,7 @@ let actualAliasHotkey = ''
 let actualRelistenHotkey = ''
 let actualSendNowHotkey = ''
 let actualManualHotkey = ''
+let actualSilentHotkey = ''
 let cfg = null
 let pipelineMod = null
 let memoryMod = null
@@ -243,7 +244,7 @@ function setMode(mode) {
         const b = dockBounds(dock, 'active')
         movingByCode = Date.now()
         win.setBounds(b)
-        win.show()
+        win.showInactive()
         win.setAlwaysOnTop(true, 'screen-saver')
       }
     } catch {}
@@ -262,7 +263,7 @@ function setMode(mode) {
       } catch {}
       try {
         if (!win.isVisible()) {
-          win.show()
+          win.showInactive()
           win.setAlwaysOnTop(true, 'screen-saver')
         }
       } catch {}
@@ -661,6 +662,7 @@ function showOverlay() {
 
 let dshCache = { ok: false, base: '', sessionId: '', error: '', at: 0 }
 let dshRefreshProc = null
+let dshCheckPromise = null
 
 function refreshDshCacheBg() {
   if (dshRefreshProc) return
@@ -712,17 +714,23 @@ async function health(port) {
 }
 
 async function dshCheck(force = false) {
-
   if (!force && dshCache.at) return dshCache
-
+  if (dshCheckPromise) return dshCheckPromise
+  dshCheckPromise = (async () => {
+    try {
+      const m = await import(pathToFileURL(path.join(ROOT, 'src', 'dsh.mjs')).href)
+      const r = await m.dshMainInfo()
+      dshCache = { ok: !!r.ok, base: r.base || '', sessionId: r.sessionId || '', error: r.error || '', at: Date.now() }
+    } catch (e) {
+      dshCache = { ok: false, base: '', sessionId: '', error: String(e?.message || e), at: Date.now() }
+    }
+    return dshCache
+  })()
   try {
-    const m = await import(pathToFileURL(path.join(ROOT, 'src', 'dsh.mjs')).href)
-    const r = await m.dshMainInfo()
-    dshCache = { ok: !!r.ok, base: r.base || '', sessionId: r.sessionId || '', error: r.error || '', at: Date.now() }
-  } catch (e) {
-    dshCache = { ok: false, base: '', sessionId: '', error: String(e?.message || e), at: Date.now() }
+    return await dshCheckPromise
+  } finally {
+    dshCheckPromise = null
   }
-  return dshCache
 }
 
 function scheduleDshRefreshAfterHide() {
@@ -764,7 +772,10 @@ async function settingsPayload({ deep = true } = {}) {
   } catch {}
   const ttsProv = merged.ttsProvider === 'openai' ? 'openai' : merged.ttsProvider === 'deepseek' ? 'deepseek' : 'bailian'
   const dsh = await dshCheck(deep)
-  const [asrReady, ttsReady] = await Promise.all([health(7789), health(7790)])
+  const [asrReady, ttsReady] = await Promise.all([
+    merged.asrBackend === 'local' ? health(7789) : false,
+    merged.ttsBackend === 'local' ? health(7790) : false,
+  ])
   return {
     firstRun: isFirstRun(),
     app: { name: APP_NAME, version: APP_VERSION, packaged: !!app.isPackaged },
@@ -1081,6 +1092,7 @@ function createTray() {
           click: () => triggerHotkey(),
         },
         { label: `长按式说话：开始 / 发送（${actualManualHotkey || 'Alt+Z'}）`, click: () => triggerManual() },
+        { label: `静音说话：只回文字不念（${actualSilentHotkey || 'Alt+C'}）`, click: () => triggerSilent() },
         {
           label: '引擎',
           submenu: [
@@ -1157,9 +1169,8 @@ function triggerHotkey() {
   const wasHidden = !win.isVisible()
   if (wasHidden) armWakeChimeFallback()
   if (!win.isVisible()) {
-
     placeWindow(currentMode === 'active' ? 'active' : 'idle')
-    win.show()
+    win.showInactive()
     win.setAlwaysOnTop(true, 'screen-saver')
   }
   if (win.isMinimized()) win.restore()
@@ -1172,12 +1183,25 @@ function triggerManual() {
   if (wasHidden) armWakeChimeFallback()
   if (!win.isVisible()) {
     placeWindow(currentMode === 'active' ? 'active' : 'idle')
-    win.show()
+    win.showInactive()
     win.setAlwaysOnTop(true, 'screen-saver')
   }
   if (win.isMinimized()) win.restore()
   try {
     win.webContents.send('dspa:manual')
+  } catch {}
+}
+
+function triggerSilent() {
+  if (!win || win.isDestroyed()) return
+  if (!win.isVisible()) {
+    placeWindow(currentMode === 'active' ? 'active' : 'idle')
+    win.showInactive()
+    win.setAlwaysOnTop(true, 'screen-saver')
+  }
+  if (win.isMinimized()) win.restore()
+  try {
+    win.webContents.send('dspa:silent')
   } catch {}
 }
 
@@ -1192,7 +1216,7 @@ function triggerRelisten() {
   if (!win || win.isDestroyed()) return
   if (!win.isVisible()) {
     placeWindow(currentMode === 'active' ? 'active' : 'idle')
-    win.show()
+    win.showInactive()
     win.setAlwaysOnTop(true, 'screen-saver')
   }
   if (win.isMinimized()) win.restore()
@@ -1209,9 +1233,9 @@ function triggerSendNow() {
 }
 
 function registerHotkeys() {
-
   actualHotkey = ''
   actualManualHotkey = ''
+  actualSilentHotkey = ''
   actualAliasHotkey = ''
   actualStopHotkey = ''
   actualRelistenHotkey = ''
@@ -1241,6 +1265,18 @@ function registerHotkeys() {
     }
   }
   if (!actualManualHotkey) log('长按式说话热键注册失败（可能被占用）：Alt+Z')
+  for (const key of ['Alt+C']) {
+    try {
+      if (globalShortcut.register(key, () => triggerSilent())) {
+        actualSilentHotkey = key
+        log('静音说话热键已注册：' + key + '（正常断句发送，只回文字不念）')
+        break
+      }
+    } catch (e) {
+      log(`静音说话热键 ${key} 注册异常：${String(e?.message || e)}`)
+    }
+  }
+  if (!actualSilentHotkey) log('静音说话热键注册失败（可能被占用）：Alt+C')
 }
 
 function convertToWav(srcFile, wavFile) {
@@ -1588,6 +1624,7 @@ async function runWavPipeline(wavPath, opts = {}) {
     textPrefix: opts.prefix || '',
     forceComplete: !!(opts.force || opts.manual),
     skipIntent: !!opts.manual,
+    silent: !!opts.silent,
   })
   res.turnId = turnId
   log(
@@ -1617,6 +1654,7 @@ async function runTextPipeline(text, opts = {}) {
     turnId,
     lazyTts: true,
     forceComplete: true,
+    silent: !!opts.silent,
   })
   res.turnId = turnId
   log(`pipeline(text) done in ${Date.now() - t0}ms ok=${res.ok}${res.dismissed ? ' dismissed' : ''} clean="${res.clean || res.raw || ''}" reply="${res.reply || ''}"`)
@@ -1649,6 +1687,7 @@ ipcMain.handle('dspa:info', async () => {
     hotkey: actualHotkey || cfg.hotkey,
     configuredHotkey: cfg.hotkey,
     manualHotkey: actualManualHotkey || 'Alt+Z',
+    silentHotkey: actualSilentHotkey || 'Alt+C',
     volume: Number.isFinite(Number(cfg.volume)) ? Math.max(0, Math.min(100, Math.round(Number(cfg.volume)))) : 100,
     uiSize,
     assistantName: (cfg && cfg.assistantName) || '助手',
@@ -2015,7 +2054,7 @@ ipcMain.on('dspa:summon', () => {
     if (!win.isVisible()) {
       summonPendingShow = true
       placeWindow(currentMode === 'active' ? 'active' : 'idle')
-      win.show()
+      win.showInactive()
       win.setAlwaysOnTop(true, 'screen-saver')
 
       setTimeout(() => {
@@ -2531,8 +2570,8 @@ ipcMain.handle('dspa:turn', async (_e, payload) => {
 
     if (payload && payload.prefixOnly) {
       const text = String(payload.prefix || '').trim()
-      log(`turn(prefixOnly): "${text}"`)
-      return await runTextPipeline(text, { turnId: payload?.turnId || 0 })
+      log(`turn(prefixOnly)${payload?.silent ? ' [silent]' : ''}: "${text}"`)
+      return await runTextPipeline(text, { turnId: payload?.turnId || 0, silent: !!payload?.silent })
     }
     let bytes
     if (payload && payload.audio) bytes = Buffer.from(payload.audio)
@@ -2546,7 +2585,7 @@ ipcMain.handle('dspa:turn', async (_e, payload) => {
     log(`turn: got audio ${bytes.length} bytes (${payload?.mime || 'unknown mime'})`)
     await convertToWav(webm, wav)
     log('turn: converted wav ' + fs.statSync(wav).size + ' bytes in ' + (Date.now() - started) + 'ms')
-    const res = await runWavPipeline(wav, { prefix: payload?.prefix || '', force: !!payload?.force, manual: !!payload?.manual, turnId: payload?.turnId || 0 })
+    const res = await runWavPipeline(wav, { prefix: payload?.prefix || '', force: !!payload?.force, manual: !!payload?.manual, silent: !!payload?.silent, turnId: payload?.turnId || 0 })
 
     try {
       for (const f of fs.readdirSync(TMP_DIR).sort()) {
@@ -2647,6 +2686,7 @@ if (!gotLock) {
     if (!automation || process.env.DHV_SHOW_MAIN === '1') createMainWindow()
     createTray()
     registerHotkeys()
+    setTimeout(() => { if (!dshCache.at && !dshRefreshProc) refreshDshCacheBg() }, 1200)
 
     refreshWakeGuard()
     if (process.env.DHV_TEST_API === '1') {
